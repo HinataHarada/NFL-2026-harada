@@ -1,0 +1,33 @@
+{
+  "cv_results": [
+    {
+      "fold": 1,
+      "val_loss": 0.07270094858806639,
+      "val_rmse": 0.526780
+    },
+    {
+      "fold": 2,
+      "val_loss": 0.070250,
+      "val_rmse": 0.497342
+    },
+    {
+      "fold": 3,
+      "val_loss": 0.078772,
+      "val_rmse": 0.556088
+    },
+    {
+      "fold": 4,
+      "val_loss": 0.071837,
+      "val_rmse": 0.515105
+    },
+    {
+      "fold": 5,
+      "val_loss": 0.072282,
+      "val_rmse": 0.530354
+    },
+    {
+      "mean_val_loss": 0.073168,
+      "mean_val_rmse": 0.525134
+    }
+  ]
+}

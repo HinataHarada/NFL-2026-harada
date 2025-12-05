@@ -1,0 +1,7 @@
+/NFL-data/kaggle_evaluation
+./cache
+*.csv
+*.pkl
+*.pt
+__pycache__
+dataset-metadata.json

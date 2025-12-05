@@ -1,0 +1,50 @@
+{
+  "cv_results": [
+    {
+      "fold": 1,
+      "val_loss": 0.0755849904153624,
+      "val_rmse": 0.5331995021510828
+    },
+    {
+      "fold": 2,
+      "val_loss": 0.07153962557750829,
+      "val_rmse": 0.5274981503349727
+    },
+    {
+      "fold": 3,
+      "val_loss": 0.07706465404795032,
+      "val_rmse": 0.556821656435831
+    },
+    {
+      "fold": 4,
+      "val_loss": 0.07120207811952523,
+      "val_rmse": 0.5083831283766103
+    },
+    {
+      "fold": 5,
+      "val_loss": 0.07605987925503244,
+      "val_rmse": 0.5510957226468927
+    }
+  ],
+  "mean_val_loss": 0.07429024548307574,
+  "mean_val_rmse": 0.5353996319890779,
+  "model_config": {
+    "input_dim": 109,
+    "d_model": 128,
+    "nhead": 8,
+    "num_layers": 4,
+    "dropout": 0.2,
+    "max_timesteps": 55
+  },
+  "train_config": {
+    "batch_size": 256,
+    "learning_rate": 0.0005,
+    "weight_decay": 0.0001,
+    "epochs": 100,
+    "cumsum_switch_epochs": 0,
+    "patience": 40,
+    "n_folds": 5,
+    "warmup_epochs": 10,
+    "use_muon": false
+  }
+}
