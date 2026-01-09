@@ -26,8 +26,8 @@
 
 各サンプル:
   入力: [B, T_obs=10, 22, E]
-    ├─ token0: Targeted Receiver (TR) ※固定
-    ├─ token1: Passer (QB) ※固定
+    ├─ token0: Targeted Receiver (TR) 
+    ├─ token1: Passer (QB) 
     ├─ token2~10: その他のオフェンス（x座標順、LOS基準）
     └─ token11~21: ディフェンス（x座標順、LOS基準）
     ※ player_to_predict はインデックスで指定（0-21のいずれか）
