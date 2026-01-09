@@ -26,10 +26,11 @@
 
 各サンプル:
   入力: [B, T_obs=10, 22, E]
-    ├─ token0: Targeted Receiver (TR)
-    ├─ token1: Passer (QB)
-    └─ token2~21: その他のプレイヤー（距離順）
-    ※ player_to_predict はインデックスで指定
+    ├─ token0: Targeted Receiver (TR) ※固定
+    ├─ token1: Passer (QB) ※固定
+    ├─ token2~10: その他のオフェンス（x座標順、LOS基準）
+    └─ token11~21: ディフェンス（x座標順、LOS基準）
+    ※ player_to_predict はインデックスで指定（0-21のいずれか）
 
   ↓ Input Projection + Positional Encoding
 
@@ -74,11 +75,13 @@
 ## 📁 ファイル構成
 
 ```
-NFL-v16/
+NFL-2026-harada/
 ├── train_single_target.py              # メイントレーニングスクリプト
 ├── st_transformer_submission.py        # Kaggle推論スクリプト
 ├── error_analysis_single_target.py     # エラー分析スクリプト
 ├── README.md                            # このファイル
+├── DEVELOPMENT_HISTORY.md              # 開発履歴
+├── sample.md                            # サンプルコード・使用例
 │
 ├── src/
 │   ├── st_transformer.py               # モデル定義
@@ -87,6 +90,8 @@ NFL-v16/
 │   │   ├── TemporalAttentionLayer
 │   │   ├── SpatialAttentionLayer
 │   │   └── ResidualMLP
+│   │
+│   ├── st_transformer_multitask.py     # マルチタスクモデル（実験用）：精度向上には至らず
 │   │
 │   ├── tensor_utils.py                 # データ処理ユーティリティ
 │   │   ├── create_play_tensor_single_target()
@@ -107,12 +112,18 @@ NFL-v16/
 │   │   ├── flip_y_direction()
 │   │   └── unmirror_predictions()
 │   │
+│   ├── coordinate_system.py            # 座標系処理（Azimuth座標系）
+│   │   ├── decompose_velocity_azimuth()
+│   │   ├── compute_angle_to_target()
+│   │   └── angle_difference()
+│   │
 │   ├── data_quality.py                 # データ品質チェック
 │   │   ├── detect_flipped_orientation()
 │   │   └── correct_flipped_orientation()
 │   │
+│   ├── utils.py                        # ユーティリティ関数
 │   ├── config.py                       # 設定
-│   └── ...
+│   └── __init__.py
 │
 ├── NFL-data/                           # データディレクトリ
 │   └── train/
@@ -120,14 +131,14 @@ NFL-v16/
 │       ├── output_2023_w01.csv
 │       └── ...
 │
-├── cache/                              # 特徴量キャッシュ
+├── cache/                              # 特徴量キャッシュ（初回実行時に自動生成）
 │   ├── train_features.pkl
 │   └── train_features_yflip.pkl
 │
 └── st_single_target/                   # モデル保存先
     ├── model_fold1.pt
     ├── scaler_fold1.pkl
-    └── ...
+    └── cv_results.json
 ```
 
 ---
@@ -243,28 +254,40 @@ python train_single_target.py \
 - `22`: 最大プレイヤー数 (NFL仕様)
 - `E`: 特徴量数（設定により変動）
 
-**特徴量の構成**:
-1. **基本特徴**: `create_basic_features()` で生成
-   - 位置・速度・加速度
-   - 向き (dir, o)
-   - ボール関連特徴
-   - 役割情報 (TR, QB, offense/defense等)
-   - フィールド境界・ヤードライン
-   - 運動学的特徴 (運動量、運動エネルギー等)
-   - プレイヤー相互作用 (最近接距離、密度等)
-   - ボールキャリア関連
-   - ルート・カバレッジ特徴
-   - 曲率・角速度
-   - 時間的変化 (lag features)
+**特徴量の構成** (合計: 101 or 109特徴量):
+1. **基本特徴**: `create_basic_features()` で生成 (101特徴量)
+   - **位置**: x, y (2)
+   - **速度**: velocity_x, velocity_y, s (3)
+   - **加速度**: acceleration_x, acceleration_y, acceleration_magnitude (3)
+     ※ 速度変化から計算（より信頼性が高い）
+   - **向き**: Dir_X, Dir_Y (sin/cos), Orientation_X, Orientation_Y (sin/cos), dir, o (8)
+   - **ボール関連**: BallDistanceX/Y, DistanceToBall, BallAngleX/Y, angle_to_ball, angle_diff_to_ball, required_v_x/y (9)
+   - **役割情報**: is_offense, is_targeted_receiver, is_passer, is_coverage, is_other_route_runner, absolute_yardline_normalized (6)
+   - **フィールド境界**: dist_to_sideline_left/right, dist_from_sideline, dist_from_endzone (4)
+   - **ターゲット整合性**: velocity_alignment, velocity_perpendicular (2)
+   - **物理特性**: bmi, kinetic_energy, momentum_x/y (4)
+   - **運動変化**: s_change, dir_change, o_change, a_change, orientation_diff (5)
+   - **幾何学的予測**: geo_endpoint_x/y (2)
+   - **距離変化率**: d2ball_dt, d2ball_ddt, time_to_intercept (3)
+   - **時間的緊急性**: time_to_end, time_urgency, time_dist_urgency (3)
+   - **プレイヤー相互作用**: nearest_opp_dist/angle/rel_vx/rel_vy, is_being_chased, nearest_tm_dist/angle, opp_density_3y/5y, tm_density_3y/5y, local_congestion (12)
+   - **Passer相対特徴**: dist_to_passer, angle_to_passer_x/y, relative_velocity_to_passer_x/y, relative_acceleration_to_passer_x/y, is_passer_flag (8)
+   - **Targeted Receiver相対特徴**: dist_to_target_receiver, angle_to_target_receiver_x/y, relative_velocity_to_tr_x/y, relative_acceleration_to_tr_x/y, is_target_receiver_flag (8)
+   - **守備カバレッジ**: target_ambiguity_score, dist_to_2nd_nearest_wr, nearest_is_TR, num_wrs_in_radius_5/10, coverage_switch_indicator, dist_to_TR_change_rate, is_closing_on_TR, TR_pursuit_consistency, dist_to_nearest_non_TR_wr, threat_score_of_nearest_non_TR, TR_distance_vs_nearest_wr_distance (12)
+   - **チーム展開**: TeamDistance, EnemyTeamDistance, TeamXstd, EnemyXstd, TeamYstd, EnemyYstd (6)
+   - **距離ランキング**: DistanceToBallRank, DistanceToBallRank_AttTeam, DistanceToBallRank_DefTeam (3)
 
-2. **player_to_predict相対特徴** (オプション、Config.USE_PLAYER_TO_PREDICT_FEATURES=True時):
-   - player_to_predictからの相対位置・速度 (8次元)
-   - `add_player_to_predict_features()` で追加
+2. **player_to_predict相対特徴** (オプション、Config.USE_PLAYER_TO_PREDICT_FEATURES=True時に追加される +8特徴量):
+   - dist_to_player_to_predict
+   - angle_to_player_to_predict_x/y (sin/cos)
+   - relative_velocity_to_p2p_x/y
+   - relative_acceleration_to_p2p_x/y
+   - is_player_to_predict
 
-**特徴量グループ**: `Config.FEATURE_GROUPS` で制御可能
-- target_alignment, lag, motion_change, field_position
-- distance_rate, geometric, neighbor_gnn, time
-- passer, curvature, route, receiver 等
+**座標系**: Azimuth座標系を使用
+- 0度 = 北（フィールド上方向、+y方向）
+- 時計回りが正
+- 速度分解: vx = s × sin(θ), vy = s × cos(θ)
 
 ### 出力データ
 
@@ -569,9 +592,9 @@ st_single_target/
 | 拡張手法 | 説明 | 効果 |
 |---------|------|------|
 | **Y-flip** | y座標を反転した版を事前生成 | フィールド対称性の学習 |
-| **Player Shuffle** | TR/QB以外のトークンをランダムシャッフル | プレイヤー順序への過学習防止 |
-| **Frame Dropout** | 一部フレームをランダムドロップ | 時間的頑健性の向上 |
-| **Player Dropout** | 一部プレイヤーをランダムドロップ | 欠損への対応力向上 |
+| **Player Shuffle** | 攻撃・守備それぞれの内部でトークンをランダムシャッフル<br>※TR/QBの位置は固定、token2-10とtoken11-21をそれぞれ内部でシャッフル | プレイヤー順序への過学習防止 |
+| **Frame Dropout** | 一部フレームをランダムドロップ（最終フレームは保護） | 時間的頑健性の向上 |
+| **Player Dropout** | 一部プレイヤーをランダムドロップ（player_to_predictは保護） | 欠損への対応力向上 |
 
 ### アーキテクチャの改善
 
@@ -587,8 +610,20 @@ st_single_target/
 
 ### データ品質管理
 
+- **方向統一**: `unify_to_left_direction()`
+  - 全プレーを左向き（`play_direction == "left"`）に統一
+  - `play_direction == "right"` の場合：
+    - x座標をミラーリング: `x' = FIELD_X_MAX - x`
+    - y座標をミラーリング: `y' = FIELD_Y_MAX - y`
+    - 角度を180度回転: `dir' = (dir + 180) % 360`, `o' = (o + 180) % 360`
+  - 入力データと出力データの両方に適用（CRITICAL）
+- **Y-flip拡張**: `flip_y_direction()`（データ拡張用）
+  - y座標を反転: `y' = FIELD_Y_MAX - y`
+  - 角度を水平反転: `dir' = (180 - dir) % 360`, `o' = (180 - o) % 360`
+  - 方向統一後に適用
 - **o (orientation) の裏返り補正**: `detect_flipped_orientation()` / `correct_flipped_orientation()`
-- **左向き統一**: 全プレーを左向きに正規化
+  - センサー誤差による向き（o）の180度ずれを検出・補正
+  - 方向統一の前に実施
 - **最終観測フレームの統一**: 各選手の直近10フレームを使用
 
 ---
@@ -641,11 +676,13 @@ ls data/train/
 
 ```python
 # create_play_tensor_single_target() in tensor_utils.py
-# Token配置ルール:
-# - token0: Targeted Receiver (TR)
-# - token1: Passer (QB)
-# - token2~21: その他のプレイヤー（player_to_predictからの距離順）
-# player_to_predictはtarget_player_idxで指定
+# Token配置ルール（固定レイアウト）:
+# - token0: Targeted Receiver (TR) ※固定
+# - token1: Passer (QB) ※固定
+# - token2~10: その他のオフェンス（9人まで）※x座標でソート（LOS基準）
+# - token11~21: ディフェンス（11人まで）※x座標でソート（LOS基準）
+# - 空きスロットはマスク（zeros）
+# player_to_predictはtarget_player_idxで指定（0-21のいずれか）
 ```
 
 ### 2. データ正規化の順序
